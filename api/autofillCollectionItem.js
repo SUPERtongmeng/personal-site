@@ -126,6 +126,7 @@ module.exports.__test = {
   normalizeOriginalArtistName,
   normalizeModelResult,
   normalizeRequest,
+  searchNetEaseSongs,
   parseModelJson,
   parseOrRepairModelJson,
   sanitizeModelText,
@@ -239,6 +240,33 @@ async function requestModelJson(input, options) {
 }
 
 async function searchNetEaseSongs(input) {
+  const official = await searchNetEaseOpenApi(input).catch(() => []);
+  if (official.length && official.every(song => song.coverUrl)) return official;
+  try {
+    const query = buildNetEaseSearchQuery(input);
+    if (!query) return official;
+    const response = await fetchWithTimeout('https://music.163.com/api/search/get/web?csrf_token=', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: 'https://music.163.com/' },
+      body: new URLSearchParams({ s: query, type: '1', limit: '5', offset: '0' }).toString()
+    }, 8000);
+    if (!response.ok) throw new Error('Music search unavailable');
+    const songs = normalizeNetEaseSongCandidates(await response.json()).slice(0, 5);
+    const enriched = await Promise.all(songs.map(async song => {
+      if (song.coverUrl || !/^\d+$/.test(song.id)) return song;
+      try {
+        const detail = await fetchWithTimeout(appendQuery('https://music.163.com/api/song/detail/', {
+          ids: JSON.stringify([song.id])
+        }), { headers: { Referer: 'https://music.163.com/' } }, 8000);
+        if (!detail.ok) return song;
+        return mergeNetEaseSongDetails([song], normalizeNetEaseSongCandidates(await detail.json()))[0];
+      } catch (_) { return song; }
+    }));
+    return enriched.length ? enriched : official;
+  } catch (_) { return official; }
+}
+
+async function searchNetEaseOpenApi(input) {
   const query = buildNetEaseSearchQuery(input);
   if (!query) return [];
 
@@ -302,7 +330,8 @@ async function enrichNetEaseSongDetails(candidates) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(getNetEaseError(data));
     const details = normalizeNetEaseSongCandidates(data);
-    return mergeNetEaseSongDetails(candidates, details);
+    candidates = mergeNetEaseSongDetails(candidates, details);
+    if (candidates.every(song => song.coverUrl)) return candidates;
   } catch (error) {
     console.warn('NetEase song list detail failed', error);
   }
@@ -602,16 +631,24 @@ function createMusicCandidateFallback(input) {
 
 function normalizeItem(item, input) {
   const safeItem = item && typeof item === 'object' ? item : {};
-  const artist = cleanString(safeItem.artist || safeItem.creator || safeItem.author || safeItem.director).slice(0, 120);
-  const title = cleanString(safeItem.title || (input && input.title)).slice(0, 120);
+  let artist = cleanString(safeItem.artist || safeItem.creator || safeItem.author || safeItem.director).slice(0, 120);
+  let title = cleanString(safeItem.title || (input && input.title)).slice(0, 120);
+  const music = input && input.category === 'music';
+  const key = value => cleanString(value).normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  const matches = music && Array.isArray(input.musicCandidates)
+    ? input.musicCandidates.filter(song => key(song.title) === key(title) && key(song.artist) === key(artist)) : [];
+  const sourceId = cleanString(safeItem.id || safeItem.neteaseSongId);
+  const source = matches.find(song => song.id === sourceId) || (matches.length === 1 ? matches[0] : null);
+  if (source) { title = source.title; artist = source.artist; }
   return {
     title,
     artist: normalizeOriginalArtistName(artist, title, input && input.category),
     description: cleanString(safeItem.description).slice(0, 180),
     tags: normalizeTags(safeItem.tags),
     year: cleanString(safeItem.year).slice(0, 24),
-    coverUrl: cleanString(safeItem.coverUrl || safeItem.cover || safeItem.image || safeItem.picUrl).slice(0, 500),
-    link: cleanString(safeItem.link || safeItem.url || safeItem.sourceUrl).slice(0, 500),
+    coverUrl: cleanString(music ? source && source.coverUrl : safeItem.coverUrl || safeItem.cover || safeItem.image || safeItem.picUrl).replace(/^http:\/\//, 'https://').slice(0, 500),
+    neteaseSongId: source && /^\d+$/.test(source.id) ? source.id : '',
+    link: cleanString(music ? source && source.link : safeItem.link || safeItem.url || safeItem.sourceUrl).slice(0, 500),
     confidence: clampConfidence(safeItem.confidence),
     needsMoreContext: Boolean(safeItem.needsMoreContext)
   };

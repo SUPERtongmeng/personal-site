@@ -24,7 +24,7 @@
       </button>
       <button class="tb-btn" id="btnExport" type="button">
         <i class="fa-solid fa-file-export" aria-hidden="true"></i>
-        <span>导出</span>
+        <span>导出全部</span>
       </button>
       <button class="tb-btn tb-btn-primary" id="btnAdd" type="button">
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
@@ -36,7 +36,8 @@
   <main class="main-content">
     <section class="dashboard-head" aria-label="管理概览">
       <h1>收藏作品</h1>
-      <p class="dashboard-note" id="dashboardNote">UI 原型模式，数据暂未连接</p>
+      <p class="dashboard-note" id="dashboardNote">正在加载收藏...</p>
+      <p class="operation-notice" id="operationNotice" role="status" hidden></p>
     </section>
 
     <section class="stats-strip" aria-label="收藏统计">
@@ -45,12 +46,12 @@
         <span class="stat-label"><i class="fa-solid fa-layer-group" aria-hidden="true"></i>总收藏</span>
       </div>
       <div class="stat-breakdown" aria-label="分类数量">
-        <span class="stat-pill"><strong id="statMusic">0</strong><span>音乐</span></span>
-        <span class="stat-pill"><strong id="statMovie">0</strong><span>电影</span></span>
-        <span class="stat-pill"><strong id="statTv">0</strong><span>电视剧</span></span>
-        <span class="stat-pill"><strong id="statBooks">0</strong><span>书籍</span></span>
-        <span class="stat-pill"><strong id="statImages">0</strong><span>图片</span></span>
-        <span class="stat-pill"><strong id="statArticles">0</strong><span>文章</span></span>
+        <div class="stat-pill"><span>音乐</span><strong id="statMusic">0</strong></div>
+        <div class="stat-pill"><span>电影</span><strong id="statMovie">0</strong></div>
+        <div class="stat-pill"><span>电视剧</span><strong id="statTv">0</strong></div>
+        <div class="stat-pill"><span>书籍</span><strong id="statBooks">0</strong></div>
+        <div class="stat-pill"><span>图片</span><strong id="statImages">0</strong></div>
+        <div class="stat-pill"><span>文章</span><strong id="statArticles">0</strong></div>
       </div>
       <div class="stat-latest">
         <strong id="statLatest">-</strong>
@@ -58,7 +59,8 @@
       </div>
     </section>
 
-    <section class="health-panel" aria-label="连接健康">
+    <details class="health-panel" id="healthDetails">
+      <summary id="healthSummary">连接检查中...</summary>
       <div class="health-row">
         <h2 class="health-title">连接健康</h2>
         <article class="health-item" id="healthFirestore" data-health-state="checking">
@@ -67,12 +69,12 @@
           <p id="healthFirestoreMsg">正在检查数据库连接...</p>
         </article>
         <article class="health-item" id="healthData" data-health-state="checking">
-          <span class="health-name">数据结构</span>
+          <span class="health-name">数据抽样</span>
           <span class="health-chip" id="healthDataStatus"><i></i>检查中</span>
           <p id="healthDataMsg">正在检查 items 字段和分类...</p>
         </article>
         <article class="health-item" id="healthFrontend" data-health-state="checking">
-          <span class="health-name">前台读取</span>
+          <span class="health-name">前台资源</span>
           <span class="health-chip" id="healthFrontendStatus"><i></i>检查中</span>
           <p id="healthFrontendMsg">正在检查前台页面资源...</p>
         </article>
@@ -81,7 +83,7 @@
           <span>重新检查</span>
         </button>
       </div>
-    </section>
+    </details>
 
     <section class="panel">
       <div class="panel-toolbar">
@@ -104,6 +106,11 @@
             <span>批量选择</span>
           </button>
         </div>
+      </div>
+
+      <div class="filter-summary">
+        <span id="filterSummary" role="status">正在加载...</span>
+        <button class="bulk-btn" id="btnClearFilters" type="button" hidden>清除筛选</button>
       </div>
 
       <div class="bulk-bar" id="bulkBar" hidden>
@@ -152,7 +159,6 @@
         <input type="hidden" id="editId" />
 
         <section class="form-section" aria-label="基本信息">
-          <h3 class="form-section-title">基本信息</h3>
           <div class="form-grid">
             <div class="form-group form-cat">
               <span class="form-label">类别 <span class="required">*</span></span>
@@ -184,32 +190,20 @@
               </div>
               <p class="autofill-status" id="autofillStatus" aria-live="polite">输入标题或识别线索后可自动识别作者、描述、标签和年份。</p>
             </div>
-            <div class="form-group form-clue">
-              <label for="mClue">识别线索</label>
+            <details class="form-clue" id="clueDetails">
+              <summary>添加识别线索 <span>（可选）</span></summary>
+              <label for="mClue" class="clue-label">描述你记得的内容</label>
               <input type="text" id="mClue" placeholder="如：韩国特工伪装成家庭 / 画着巨大海浪的日本版画" autocomplete="off" />
-            </div>
+            </details>
           </div>
           <div class="autofill-panel" id="autofillPanel" hidden></div>
         </section>
 
         <section class="form-section" aria-label="详细信息">
-          <h3 class="form-section-title">详细信息</h3>
-          <div class="form-grid">
+          <div class="form-grid form-details-grid">
             <div class="form-group form-artist">
               <label for="mArtist">艺术家 / 作者 / 导演</label>
               <input type="text" id="mArtist" autocomplete="off" />
-            </div>
-            <div class="form-group form-cover">
-              <label for="mCover">封面图片 URL</label>
-              <input type="url" id="mCover" placeholder="https://..." />
-            </div>
-            <div class="form-group form-desc">
-              <label for="mDesc">描述</label>
-              <input type="text" id="mDesc" autocomplete="off" />
-            </div>
-            <div class="form-group form-tags">
-              <label for="mTags">标签</label>
-              <input type="text" id="mTags" placeholder="科幻, 经典, 想重看" autocomplete="off" />
             </div>
             <div class="form-group form-year">
               <label for="mYear">年份</label>
@@ -227,6 +221,19 @@
               <label for="mSongId">网易云歌曲 ID</label>
               <input type="text" id="mSongId" maxlength="32" inputmode="numeric" placeholder="如 19572271" autocomplete="off" />
             </div>
+            <div class="form-group form-tags">
+              <label for="mTags">标签</label>
+              <input type="text" id="mTags" placeholder="科幻, 经典, 想重看" autocomplete="off" />
+            </div>
+            <div class="form-group form-desc">
+              <label for="mDesc">描述</label>
+              <textarea id="mDesc" rows="1"></textarea>
+            </div>
+            <div class="form-group form-cover">
+              <label for="mCover">封面图片 URL</label>
+              <input type="url" id="mCover" placeholder="https://..." />
+              <div id="coverPreview" class="cover-preview" hidden></div>
+            </div>
             <div class="form-group form-link">
               <label for="mLink">链接</label>
               <input type="url" id="mLink" placeholder="https://..." />
@@ -236,7 +243,7 @@
 
         <div class="modal-footer">
           <button class="btn-cancel" id="modalCancel" type="button">取消</button>
-          <button type="submit" class="btn-submit">保存</button>
+          <button type="submit" class="btn-submit">保存作品</button>
         </div>
       </form>
     </div>

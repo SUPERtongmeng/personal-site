@@ -94,16 +94,14 @@
     setError('music', '音乐页脚本加载失败');
   }
   function renderFilm(items) {
-    var movieList = document.getElementById('movieList');
-    var tvList = document.getElementById('tvList');
-    if (!movieList || !tvList) return;
-    var movies = items.filter(function (item) { return item.category === 'movie'; });
-    var tvs = items.filter(function (item) { return item.category === 'tv'; });
-    movieList.innerHTML = movies.length ? movies.map(filmCard).join('') : emptyBlock('还没有电影收藏');
-    tvList.innerHTML = tvs.length ? tvs.map(filmCard).join('') : emptyBlock('还没有电视剧收藏');
+    window.CollectionFilm.render(items);
   }
 
   function renderBooks(items) {
+    if (window.CollectionBooks && typeof window.CollectionBooks.render === 'function') {
+      window.CollectionBooks.render(items);
+      return;
+    }
     var shelf = document.getElementById('bookShelf');
     if (!shelf) return;
     shelf.innerHTML = items.length ? items.map(function (item) {
@@ -147,17 +145,6 @@
     }).join('') : emptyBlock('还没有文章收藏');
   }
 
-  function filmCard(item) {
-    return [
-      '<article class="film-card">',
-      '<div class="film-poster">' + coverImg(item) + '</div>',
-      '<div><span>' + window.CurioVault.esc(getCategoryLabel(item.category)) + '</span><h2>' + window.CurioVault.esc(item.title || '未命名影视') + '</h2>',
-      '<p>' + window.CurioVault.esc(item.artist || item.year || '') + '</p>',
-      '<strong>' + window.CurioVault.stars(item.rating) + '</strong></div>',
-      '</article>'
-    ].join('');
-  }
-
   function coverImg(item) {
     var title = item.title || '?';
     if (item.coverUrl) {
@@ -175,12 +162,25 @@
   }
 
   function setLoading(page) {
+    if (page === 'music' && window.CollectionMusic && typeof window.CollectionMusic.showLoading === 'function') {
+      window.CollectionMusic.showLoading();
+      return;
+    }
+    if (page === 'film' && window.CollectionFilm) {
+      window.CollectionFilm.showLoading();
+      return;
+    }
+    if (page === 'books' && window.CollectionBooks && typeof window.CollectionBooks.showLoading === 'function') {
+      window.CollectionBooks.showLoading();
+      return;
+    }
     var target = document.querySelector('[data-page-loading="' + page + '"]');
     if (target) target.innerHTML = emptyBlock('加载中...');
   }
 
   function setError(page, message) {
     var target = document.querySelector('[data-page-loading="' + page + '"]');
+    if (page === 'film' && window.CollectionFilm) window.CollectionFilm.showError();
     if (target) target.innerHTML = '<p class="collection-empty collection-error">' + window.CurioVault.esc(message) + '</p>';
   }
 

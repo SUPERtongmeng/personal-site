@@ -1,15 +1,33 @@
 // Music collection page renderer and fluid background.
 (function () {
   window.CollectionMusic = {
-    renderMusic: renderMusic
+    renderMusic: renderMusic,
+    showLoading: showLoading
   };
 
   var coverPaletteCache = new Map();
+
+  function showLoading() {
+    var feature = document.getElementById('musicFeature');
+    var queue = document.getElementById('musicQueue');
+    if (!feature || !queue) return;
+    feature.setAttribute('aria-busy', 'true');
+    feature.innerHTML = '<div class="music-loading-player" aria-hidden="true">'
+      + '<span class="music-loading-block music-loading-cover"></span>'
+      + '<div class="music-loading-meta"><span class="music-loading-block"></span><span class="music-loading-block"></span></div>'
+      + '<div class="music-loading-controls"><span class="music-loading-block"></span><span class="music-loading-block"></span><span class="music-loading-block"></span></div>'
+      + '<span class="music-loading-block music-loading-progress"></span>'
+      + '<div class="music-loading-time"><span></span><span></span></div>'
+      + '</div>';
+    queue.innerHTML = '<div class="music-loading-list" aria-hidden="true">'
+      + Array(7).fill('<div class="music-loading-row"><span class="music-loading-block music-loading-thumb"></span><span class="music-loading-copy"><i class="music-loading-block"></i><i class="music-loading-block"></i></span><span class="music-loading-block music-loading-duration"></span></div>').join('') + '</div>';
+  }
 
   function renderMusic(items) {
     var feature = document.getElementById('musicFeature');
     var queue = document.getElementById('musicQueue');
     if (!feature || !queue) return;
+    feature.setAttribute('aria-busy', 'false');
     if (items.length === 0) {
       feature.innerHTML = emptyBlock('\u8fd8\u6ca1\u6709\u97f3\u4e50\u6536\u85cf');
       queue.innerHTML = '';
@@ -41,6 +59,7 @@
 
     audio.addEventListener('play', function () {
       isPlaying = true;
+      prefetchLyricsAtIndex(selectedIndex);
       startPlaybackSync();
       updatePlaybackUi();
     });
@@ -692,7 +711,6 @@
         return result;
       }).catch(function (error) {
         var fallback = { lines: [], message: getLyricsErrorMessage(error) };
-        lyricsCache.set(key, fallback);
         return fallback;
       }).finally(function () {
         pendingLyricsRequests.delete(key);

@@ -41,6 +41,17 @@ var songIdGroup = document.getElementById('songIdGroup');
 var autofillCandidates = [];
 var autofillExcludedCandidates = [];
 var healthItemsPromise = null;
+var formBaseline = '';
+var modalReturnFocus = null;
+var formSaving = false;
+var autofillRequestId = 0;
+
+document.getElementById('btnClearFilters').addEventListener('click', function () {
+  searchInput.value = '';
+  searchQuery = '';
+  document.querySelector('.cat-tab[data-cat=""]').click();
+});
+document.getElementById('mCover').addEventListener('change', updateCoverPreview);
 
 document.querySelectorAll('.cat-tab').forEach(function (tab) {
   tab.addEventListener('click', function () {
@@ -123,7 +134,7 @@ catOptions.forEach(function (btn) {
 document.getElementById('btnAdd').addEventListener('click', function () {
   editingId = null;
   modalTitle.textContent = '添加作品';
-  submitBtn.textContent = '保存到 Firestore';
+  submitBtn.textContent = '保存作品';
   submitBtn.disabled = false;
   modalForm.reset();
   document.getElementById('mCat').value = currentCat || 'music';
@@ -142,13 +153,29 @@ modal.addEventListener('click', function (event) {
 });
 
 document.addEventListener('keydown', function (event) {
+  if (!modal.classList.contains('open')) return;
   if (event.key === 'Escape' && modal.classList.contains('open')) {
     closeModal();
+  }
+  if (event.key === 'Tab') {
+    var controls = Array.from(modal.querySelectorAll('button, input, select, textarea, summary, a[href]')).filter(function (el) {
+      return !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0;
+    });
+    var first = controls[0];
+    var last = controls[controls.length - 1];
+    if (first && event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (last && !event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 });
 
 modalForm.addEventListener('submit', function (event) {
   event.preventDefault();
+  if (formSaving) return;
 
   if (!db) {
     alert('Firestore 尚未连接');
@@ -158,6 +185,10 @@ modalForm.addEventListener('submit', function (event) {
   var data = readFormData();
   if (!data) return;
 
+  setFormSaving(true);
+  autofillRequestId += 1;
+  setAutofillLoading(false);
+  hideAutofillPanel();
   submitBtn.textContent = '保存中...';
   submitBtn.disabled = true;
 
@@ -167,12 +198,17 @@ modalForm.addEventListener('submit', function (event) {
     : db.collection('items').add(Object.assign({}, data, { createdAt: now, updatedAt: now }));
 
   action.then(function () {
-    closeModal();
-    submitBtn.textContent = '保存到 Firestore';
+    setFormSaving(false);
+    closeModal(true);
+    var notice = document.getElementById('operationNotice');
+    notice.textContent = '《' + data.title + '》已保存。';
+    notice.hidden = false;
+    submitBtn.textContent = '保存作品';
     submitBtn.disabled = false;
     return loadItems();
   }).catch(function (error) {
-    submitBtn.textContent = '保存到 Firestore';
+    setFormSaving(false);
+    submitBtn.textContent = '保存作品';
     submitBtn.disabled = false;
     alert('保存失败：' + getErrorMessage(error));
   });
@@ -261,7 +297,7 @@ function loadItems() {
         return (timestampToDate(b.createdAt) || new Date(0)) - (timestampToDate(a.createdAt) || new Date(0));
       });
       selectedIds = [];
-      dashboardNote.textContent = '已连接 Firestore，数据实时来自 items 集合';
+      dashboardNote.textContent = '收藏已加载 · 最近刷新 ' + new Date().toLocaleTimeString('zh-CN');
       renderTable();
     })
     .catch(function (error) {
@@ -424,6 +460,7 @@ function getRestErrorMessage(data) {
 }
 
 function renderLoadError(message) {
+  document.getElementById('filterSummary').textContent = '列表加载失败，请刷新重试';
   dashboardNote.textContent = message;
   tableBody.innerHTML = '<tr><td colspan="8" class="table-empty error">' + esc(message) + '</td></tr>';
   updateStats();
@@ -507,17 +544,64 @@ function cleanString(value) {
 }
 
 function openModal() {
+  document.getElementById('clueDetails').open = Boolean(document.getElementById('mClue').value.trim());
+  autofillRequestId += 1;
+  modalReturnFocus = document.activeElement;
+  formBaseline = getFormSnapshot();
+  updateCoverPreview();
   modal.classList.add('open');
   modal.setAttribute('aria-hidden', 'false');
   document.getElementById('mTitle').focus();
 }
 
-function closeModal() {
+function closeModal(force) {
+  if (formSaving) return;
+  if (force !== true && getFormSnapshot() !== formBaseline && !confirm('有尚未保存的修改，确认放弃并关闭吗？')) return;
+  autofillRequestId += 1;
+  setAutofillLoading(false);
   modal.classList.remove('open');
   modal.setAttribute('aria-hidden', 'true');
+  if (modalReturnFocus && modalReturnFocus.isConnected) modalReturnFocus.focus();
+}
+
+function getFormSnapshot() {
+  return JSON.stringify(Array.from(modalForm.querySelectorAll('input, select, textarea')).map(function (el) {
+    return [el.id, el.value];
+  }));
+}
+
+function setFormSaving(saving) {
+  formSaving = saving;
+  modalForm.setAttribute('aria-busy', saving ? 'true' : 'false');
+  modalForm.querySelectorAll('input, select, textarea, .cat-option').forEach(function (el) {
+    el.disabled = saving;
+  });
+  document.getElementById('modalClose').disabled = saving;
+  document.getElementById('modalCancel').disabled = saving;
+  setAutofillLoading(false);
+}
+
+function updateCoverPreview() {
+  var preview = document.getElementById('coverPreview');
+  var url = document.getElementById('mCover').value.trim();
+  preview.replaceChildren();
+  preview.hidden = !url;
+  if (!url) return;
+  var img = document.createElement('img');
+  img.alt = '封面预览';
+  img.addEventListener('error', function () {
+    if (img.parentNode === preview) preview.textContent = '封面暂时无法预览，请检查链接；不影响保存。';
+  });
+  img.src = url;
+  preview.appendChild(img);
 }
 
 function syncMusicFields() {
+  autofillRequestId += 1;
+  setAutofillLoading(false);
+  hideAutofillPanel();
+  var category = document.getElementById('mCat').value;
+  document.querySelector('label[for="mArtist"]').textContent = { music: '歌手 / 艺术家', movie: '导演', tv: '导演', books: '作者', images: '创作者', articles: '作者' }[category] || '作者 / 创作者';
   var isMusic = document.getElementById('mCat').value === 'music';
   if (durationGroup) durationGroup.hidden = !isMusic;
   if (songIdGroup) songIdGroup.hidden = !isMusic;
@@ -548,7 +632,7 @@ function editItem(id) {
   document.getElementById('mSongId').value = item.neteaseSongId || item.songId || extractNetEaseSongId(item.link) || '';
   syncMusicFields();
   document.getElementById('mRating').value = item.rating || 4;
-  submitBtn.textContent = '保存到 Firestore';
+  submitBtn.textContent = '保存作品';
   submitBtn.disabled = false;
   resetAutofillUi();
   openModal();
@@ -565,6 +649,7 @@ function handleAutofillMore() {
 }
 
 function requestAutofill(isMore) {
+  if (formSaving) return;
   var title = document.getElementById('mTitle').value.trim();
   var artist = document.getElementById('mArtist').value.trim();
   var clueInput = document.getElementById('mClue');
@@ -588,6 +673,7 @@ function requestAutofill(isMore) {
     return;
   }
 
+  var requestId = ++autofillRequestId;
   setAutofillLoading(true);
   setAutofillStatus('', isMore ? '正在换一批候选...' : getAutofillLoadingMessage(title, artist, clue));
   hideAutofillPanel();
@@ -621,13 +707,15 @@ function requestAutofill(isMore) {
       });
     })
     .then(function (data) {
+      if (requestId !== autofillRequestId) return;
       handleAutofillResult(data);
     })
     .catch(function (error) {
+      if (requestId !== autofillRequestId) return;
       setAutofillStatus('error', '填充失败：' + getErrorMessage(error));
     })
     .finally(function () {
-      setAutofillLoading(false);
+      if (requestId === autofillRequestId) setAutofillLoading(false);
     });
 }
 
@@ -768,6 +856,7 @@ function applyAutofillData(item) {
   if (tags.length && !document.getElementById('mTags').value.trim()) {
     document.getElementById('mTags').value = tags.join(', ');
   }
+  updateCoverPreview();
 }
 
 function renderAutofillTitleSuggestion(item) {
@@ -822,7 +911,7 @@ function getAutofillEndpoint() {
 
 function setAutofillLoading(isLoading) {
   if (!btnAutofill) return;
-  btnAutofill.disabled = isLoading;
+  btnAutofill.disabled = isLoading || formSaving;
   btnAutofill.innerHTML = isLoading
     ? '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><span>查询中</span>'
     : '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>一键填充</span>';
@@ -870,6 +959,8 @@ function deleteItem(id) {
 
 function renderTable() {
   var items = getVisibleItems();
+  document.getElementById('filterSummary').textContent = (currentCat ? CAT_LABELS[currentCat] : '全部分类') + ' · ' + items.length + ' 条' + (searchQuery ? '匹配结果' : '收藏');
+  document.getElementById('btnClearFilters').hidden = !currentCat && !searchQuery;
   updateStats();
   updateBulkUi();
 
@@ -1028,6 +1119,13 @@ function runHealthCheck() {
     checkFrontendHealth()
   ]).finally(function () {
     if (btnHealthRefresh) btnHealthRefresh.disabled = false;
+    var needsAttention = [healthFirestore, healthData, healthFrontend].some(function (item) {
+      return item.dataset.healthState !== 'ok';
+    });
+    document.getElementById('healthSummary').textContent = needsAttention
+      ? '连接检查有提示 · 展开查看详情'
+      : '读取正常 · 数据抽样与前台资源检查通过';
+    if (needsAttention) document.getElementById('healthDetails').open = true;
   });
 }
 
@@ -1203,7 +1301,8 @@ function getErrorMessage(error) {
 
 function renderCover(url, fallback) {
   if (!url) return '<span class="cover-fallback">' + esc(fallback) + '</span>';
-  return '<img src="' + escAttr(url) + '" alt="" onerror="this.parentElement.textContent=\'' + escAttr(fallback) + '\'" />';
+  return '<img class="cover-glow" src="' + escAttr(url) + '" alt="" aria-hidden="true" onerror="this.remove()" />'
+    + '<img src="' + escAttr(url) + '" alt="" onerror="this.parentElement.textContent=\'' + escAttr(fallback) + '\'" />';
 }
 
 function renderTags(tags) {
